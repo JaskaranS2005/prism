@@ -2,16 +2,29 @@ import { Request, Response, NextFunction } from "express";
 import { ApiResponse } from "../../utils/ResponseWrapper.js";
 import {
   assignComplaintSchema,
+  complaintHistoryQuerySchema,
+  complaintIdParamSchema,
+  complaintResourceParamSchema,
   createComplaintSchema,
+  managedComplaintsQuerySchema,
+  myComplaintsQuerySchema,
+  rejectComplaintSchema,
   updateComplaintStatusSchema,
+  updateComplaintPrioritySchema,
 } from "./validation.js";
-import { assignComplaintService, getComplaintStatusHistoryService } from "./service.js";
+import {
+  assignComplaintService,
+  getComplaintStatusHistoryService,
+  getManagedComplaintsService,
+  updateComplaintPriorityService,
+} from "./service.js";
 import {
   createComplaintService,
   getComplaintByIdService,
   getMyComplaintsService,
   updateComplaintStatusService,
   closeComplaintService,
+  rejectComplaintService,
 } from "./service.js";
 import { disputeComplaintService } from "./service.js";
 import { disputeComplaintSchema } from "./validation.js";
@@ -26,7 +39,7 @@ export async function createComplaint(req: Request, res: Response, next: NextFun
   try {
     const data = createComplaintSchema.parse(req.body);
 
-    const complaint = await createComplaintService(req.user!.id, data);
+    const complaint = await createComplaintService(req.user!.id, req.user!.role, data);
 
     return res
       .status(201)
@@ -38,11 +51,26 @@ export async function createComplaint(req: Request, res: Response, next: NextFun
 
 export async function getMyComplaints(req: Request, res: Response, next: NextFunction) {
   try {
-    const complaints = await getMyComplaintsService(req.user!.id);
+    const query = myComplaintsQuerySchema.parse(req.query);
+    const complaints = await getMyComplaintsService(req.user!.id, query);
 
     return res
       .status(200)
       .json(new ApiResponse(true, "Complaints fetched successfully.", complaints));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getManagedComplaints(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user!;
+    const query = managedComplaintsQuerySchema.parse(req.query);
+    const complaints = await getManagedComplaintsService(user.id, user.role, query);
+
+    return res
+      .status(200)
+      .json(new ApiResponse(true, "Managed complaints fetched successfully.", complaints));
   } catch (error) {
     next(error);
   }
@@ -54,7 +82,8 @@ export async function getComplaintById(
   next: NextFunction
 ) {
   try {
-    const complaint = await getComplaintByIdService(req.params.id, req.user!.id);
+    const { id } = complaintIdParamSchema.parse(req.params);
+    const complaint = await getComplaintByIdService(id, req.user!.id);
 
     return res
       .status(200)
@@ -70,9 +99,10 @@ export async function assignComplaint(
   next: NextFunction
 ) {
   try {
+    const { id } = complaintIdParamSchema.parse(req.params);
     const data = assignComplaintSchema.parse(req.body);
 
-    const complaint = await assignComplaintService(req.params.id, req.user!.id, data);
+    const complaint = await assignComplaintService(id, req.user!.id, data);
 
     return res
       .status(200)
@@ -87,13 +117,32 @@ export async function updateComplaintStatus(
   next: NextFunction
 ) {
   try {
+    const { id } = complaintIdParamSchema.parse(req.params);
     const data = updateComplaintStatusSchema.parse(req.body);
 
-    const complaint = await updateComplaintStatusService(req.params.id, req.user!.id, data);
+    const complaint = await updateComplaintStatusService(id, req.user!.id, data);
 
     return res
       .status(200)
       .json(new ApiResponse(true, "Complaint status updated successfully.", complaint));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateComplaintPriority(
+  req: Request<ComplaintParams>,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const { id } = complaintIdParamSchema.parse(req.params);
+    const data = updateComplaintPrioritySchema.parse(req.body);
+    const complaint = await updateComplaintPriorityService(id, req.user!.id, data);
+
+    return res
+      .status(200)
+      .json(new ApiResponse(true, "Complaint priority updated successfully.", complaint));
   } catch (error) {
     next(error);
   }
@@ -105,9 +154,10 @@ export async function disputeComplaint(
   next: NextFunction
 ) {
   try {
+    const { id } = complaintIdParamSchema.parse(req.params);
     const data = disputeComplaintSchema.parse(req.body);
 
-    const complaint = await disputeComplaintService(req.params.id, req.user!.id, data);
+    const complaint = await disputeComplaintService(id, req.user!.id, data);
 
     return res
       .status(200)
@@ -122,9 +172,10 @@ export async function reopenComplaint(
   next: NextFunction
 ) {
   try {
+    const { id } = complaintIdParamSchema.parse(req.params);
     const data = reopenComplaintSchema.parse(req.body);
 
-    const complaint = await reopenComplaintService(req.params.id, req.user!.id, data);
+    const complaint = await reopenComplaintService(id, req.user!.id, data);
 
     return res
       .status(200)
@@ -140,16 +191,30 @@ export async function closeComplaint(
   next: NextFunction
 ) {
   try {
-    const complaintId = req.params.complaintId;
+    const { complaintId } = complaintResourceParamSchema.parse(req.params);
     const userId = req.user!.id;
 
     const complaint = await closeComplaintService(complaintId, userId);
 
-    return res.status(200).json({
-      success: true,
-      message: "Complaint closed successfully.",
-      data: complaint,
-    });
+    return res.status(200).json(new ApiResponse(true, "Complaint closed successfully.", complaint));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function rejectComplaint(
+  req: Request<ComplaintParams>,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const { id } = complaintIdParamSchema.parse(req.params);
+    const { reason } = rejectComplaintSchema.parse(req.body);
+    const complaint = await rejectComplaintService(id, req.user!.id, reason);
+
+    return res
+      .status(200)
+      .json(new ApiResponse(true, "Complaint rejected successfully.", complaint));
   } catch (error) {
     next(error);
   }
@@ -161,16 +226,15 @@ export async function getComplaintStatusHistory(
   next: NextFunction
 ) {
   try {
-    const complaintId = req.params.complaintId;
+    const { complaintId } = complaintResourceParamSchema.parse(req.params);
     const userId = req.user!.id;
+    const query = complaintHistoryQuerySchema.parse(req.query);
 
-    const history = await getComplaintStatusHistoryService(complaintId, userId);
+    const history = await getComplaintStatusHistoryService(complaintId, userId, query);
 
-    return res.status(200).json({
-      success: true,
-      message: "Complaint status history fetched successfully.",
-      data: history,
-    });
+    return res
+      .status(200)
+      .json(new ApiResponse(true, "Complaint status history fetched successfully.", history));
   } catch (error) {
     next(error);
   }

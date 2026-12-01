@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { emailSchema, indianPhoneSchema, strongPasswordSchema } from "../../utils/validation.js";
+
 export const registerUserSchema = z.object({
   fullName: z
     .string()
@@ -7,28 +9,34 @@ export const registerUserSchema = z.object({
     .min(3, "Full name must be at least 3 characters.")
     .max(100, "Full name cannot exceed 100 characters."),
 
-  email: z.email("Invalid email address.").trim().toLowerCase(),
+  email: emailSchema,
 
-  phone: z
-    .string()
-    .trim()
-    .regex(/^[6-9]\d{9}$/, "Invalid Indian mobile number."),
+  phone: indianPhoneSchema,
 
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters.")
-    .max(64, "Password cannot exceed 64 characters.")
-    .regex(/[A-Z]/, "Password must contain at least one uppercase letter.")
-    .regex(/[a-z]/, "Password must contain at least one lowercase letter.")
-    .regex(/[0-9]/, "Password must contain at least one number.")
-    .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character."),
+  password: strongPasswordSchema,
 });
 
 export const loginUserSchema = z.object({
-  email: z.email("Invalid email address.").trim().toLowerCase(),
+  email: emailSchema,
 
   password: z.string().min(1, "Password is required."),
 });
 
+export const refreshTokenSchema = z.object({
+  refreshToken: z.string().trim().min(1).max(512),
+});
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required."),
+    newPassword: strongPasswordSchema,
+  })
+  .refine((data) => data.currentPassword !== data.newPassword, {
+    message: "New password must be different from the current password.",
+    path: ["newPassword"],
+  });
+
 export type RegisterUserSchema = z.infer<typeof registerUserSchema>;
 export type LoginUserSchema = z.infer<typeof loginUserSchema>;
+export type RefreshTokenSchema = z.infer<typeof refreshTokenSchema>;
+export type ChangePasswordSchema = z.infer<typeof changePasswordSchema>;

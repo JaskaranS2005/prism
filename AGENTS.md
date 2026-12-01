@@ -35,7 +35,7 @@ Business/resource authorization belongs in services where the resource scope is 
 - Node.js 24
 - Express 5
 - TypeScript, strict mode
-- Prisma 6.16.2
+- Prisma 6.19.3
 - PostgreSQL / Neon
 - JWT authentication
 - bcrypt password hashing through the existing password utility
@@ -153,24 +153,31 @@ Always inspect the actual repository before relying on this list.
 `src/app.ts` currently configures:
 
 ```text
+disable x-powered-by
 helmet
 cors
 compression
 express.json
 express.urlencoded
 morgan
+/api/v1 request correlation via `X-Request-Id`
 /api/v1 routes
 notFound
 errorHandler
 ```
 
+`src/server.ts` retains the HTTP server and handles `SIGINT`/`SIGTERM` by
+closing the listener and disconnecting Prisma before exit.
+
 Main route mounts:
 
 ```text
 /api/v1/health
+/api/v1/health/ready
 /api/v1/auth
 /api/v1/complaints
 /api/v1/administration
+/api/v1/notifications
 ```
 
 Local development backend has been run at:
@@ -185,18 +192,37 @@ API prefix:
 /api/v1
 ```
 
+`GET /api/v1/health` is a liveness check. `GET /api/v1/health/ready` checks
+database connectivity and returns `503` with a generic message when the
+backend is not ready.
+
 ## 6. Authentication
 
 `authenticate`:
 
 1. Reads `Authorization: Bearer <token>`.
-2. Verifies the JWT.
-3. Loads the user from the database.
-4. Rejects missing users.
-5. Rejects inactive users.
-6. Loads the user's role.
-7. Loads the user's `AdministrativeAssignment`.
-8. Attaches user ID, role, and scope to `req.user`.
+2. Rejects malformed bearer headers with extra or missing segments.
+3. Verifies the JWT.
+4. Loads the user from the database.
+5. Rejects missing users.
+6. Rejects inactive users.
+7. Loads the user's role.
+8. Loads the user's `AdministrativeAssignment`.
+9. Attaches user ID, role, and scope to `req.user`.
+
+Successful password authentication atomically updates the user's `lastLoginAt`
+timestamp and writes a `USER_LOGIN_SUCCEEDED` audit event.
+
+Successful refresh rotation and logout revocation also write
+`USER_TOKEN_REFRESHED` and `USER_LOGGED_OUT` audit events respectively. Token
+values and hashes are never included in audit metadata.
+
+Deactivating a government user transactionally revokes that user's active
+refresh tokens; reactivation does not restore revoked sessions.
+
+Access tokens are signed and verified with the explicitly pinned `HS256`
+algorithm. The role in the token is not trusted for authorization; the current
+role is loaded from the database.
 
 `src/types/express.d.ts` currently provides:
 
@@ -210,6 +236,61 @@ req.user.administrativeScope.departmentId?
 ```
 
 Do not trust client-supplied scope for authorization.
+
+Authentication abuse protection is applied before the auth controllers:
+
+```text
+POST /api/v1/auth/login     10 requests per 15 minutes per client IP
+POST /api/v1/auth/register   5 requests per 15 minutes per client IP
+POST /api/v1/auth/refresh   20 requests per 15 minutes per client IP
+POST /api/v1/auth/logout    20 requests per 15 minutes per client IP
+POST /api/v1/complaints     30 requests per 15 minutes per client IP
+PATCH /api/v1/auth/password 5 requests per 15 minutes per client IP
+```
+
+Rate-limit responses use the standard `ApiResponse` shape with status `429`
+and emit standard `RateLimit-*` headers. The limiter is process-local; a
+multi-instance deployment should use a shared store before relying on these
+limits as the only abuse-control layer.
+
+Runtime configuration validates ports in the `1..65535` range, PostgreSQL
+database URL schemes, JWT durations using units such as `15m` or `7d`, and CORS
+origins as HTTP(S) URLs before the application starts. `DIRECT_DATABASE_URL` is
+optional at runtime but, when present, must also use a PostgreSQL scheme.
+`TRUST_PROXY` defaults to `false` and must be explicitly enabled when the app
+is deployed behind a trusted reverse proxy; this controls the client IP used by
+rate limiters.
+
+Login responses include an access JWT and an opaque refresh token. Refresh tokens
+are stored only as SHA-256 hashes in the `RefreshToken` table, expire according
+to `REFRESH_TOKEN_EXPIRES_IN` (default `30d`), and rotate on every successful
+`POST /api/v1/auth/refresh` request. Replayed, expired, or inactive-user refresh
+tokens are rejected. Expired and revoked rows for the user are pruned
+transactionally when a new refresh token is issued.
+
+The auth router sets `Cache-Control: no-store` on all authentication responses
+so access and refresh credentials are not cached by clients or intermediaries.
+
+`POST /api/v1/auth/logout` accepts a refresh token and revokes it. Logout is
+idempotent for unknown or already-revoked tokens.
+
+`PATCH /api/v1/auth/password` is limited to 5 requests per 15 minutes per
+client IP, requires the current password and a replacement
+password that follows the strong password policy. It revokes all active refresh
+sessions and writes a `USER_PASSWORD_CHANGED` audit event transactionally.
+The password-change service also enforces the strong-password schema for direct
+service calls, so the HTTP validation layer is not the only enforcement point.
+
+The request-ID middleware preserves a client `X-Request-Id` only when it matches
+the bounded safe-character format; otherwise it generates a UUID. The accepted
+or generated ID is returned in the response header and attached to
+`req.requestId`. Error responses also include the request ID when the middleware
+has assigned one, allowing clients to correlate failures with server logs.
+
+The HTTP server applies explicit connection limits: 120 seconds per request,
+10 seconds for headers, 5 seconds for keep-alive idle time, and 1,000 requests
+per socket. Graceful shutdown has a 10-second fallback that closes remaining
+connections if the normal server close does not finish.
 
 ## 7. Roles and Administrative Hierarchy
 
@@ -334,6 +415,55 @@ Endpoint:
 POST /api/v1/administration/users
 ```
 
+Government-user management endpoints:
+
+```http
+GET   /api/v1/administration/users
+GET   /api/v1/administration/users/:userId
+PATCH /api/v1/administration/users/:userId/status
+GET   /api/v1/administration/audit-logs
+```
+
+Administrative hierarchy endpoint:
+
+```http
+GET   /api/v1/administration/hierarchy
+```
+
+It returns active states, districts, municipalities, and departments filtered
+to the authenticated government administrator's scope.
+
+The government-user listing accepts bounded pagination query parameters. Page
+numbers are limited to 10,000 and page sizes are limited to 100:
+
+```text
+role?     STATE_ADMIN, DISTRICT_ADMIN, MUNICIPAL_ADMIN, DEPARTMENT_HEAD, or OFFICER
+isActive? true or false
+page?      integer from 1 to 10000, default 1
+pageSize?  integer from 1 to 100, default 25
+```
+
+Role and active-status filters are applied in addition to the authenticated
+administrator's scope filter; they cannot broaden the returned user set.
+
+The response contains `items` and a `pagination` object with `page`, `pageSize`,
+`total`, and `totalPages`.
+
+The government-user detail endpoint applies the same requester scope rules as
+the listing endpoint and returns profile, role, activity, and assignment data
+without exposing password hashes. Citizens and government users outside the
+requester's scope are not returned.
+
+Audit logs are available only to `SUPER_ADMIN` through the paginated
+`/audit-logs` endpoint. Optional filters are `action` and `entityType` (`USER`
+or `COMPLAINT`). Other government roles receive `403` rather than an
+unscoped audit stream.
+
+Successful government-user creation writes a `GOVERNMENT_USER_CREATED` audit
+event in the same transaction as the new user and administrative assignment.
+The event records the creator, created user, role, and administrative scope;
+passwords and password hashes are never included.
+
 Route protection:
 
 ```text
@@ -393,9 +523,33 @@ Service responsibilities:
 5. Validate required administrative scope.
 6. Validate active entities.
 7. Validate parent/child relationships.
-8. Validate creator scope.
-9. Hash password.
-10. Create user + assignment transactionally.
+8. Re-verify that the creator exists, is active, and has the expected role.
+9. Derive creator scope from the database assignment rather than trusting
+   caller-supplied scope.
+10. Hash password.
+11. Create user + assignment + audit event transactionally.
+
+The government-user creation and status services accept requester IDs and
+expected roles, but no caller-supplied administrative scope. Scope is always
+read from the requester's database assignment.
+
+Government-user status changes apply the same database-backed requester
+verification: the requester must be active and have the expected role, and the
+scope used for authorization is read from the requester's assignment.
+
+Government-user detail reads apply the same protection: the requester must be
+an active government user with the expected database role, and detail scope is
+derived from the requester's assignment rather than caller-supplied scope.
+
+Administrative hierarchy and government-user list reads also require the
+requester's ID. They verify the active database role and derive all scope
+filters from the requester's assignment; caller-supplied role and scope values
+are not used for authorization.
+
+Audit-log reads also require the requester ID. The service verifies that the
+requester is active and is a `SUPER_ADMIN` in the database before returning
+audit data, so a lower-level user cannot claim the super-admin role in a direct
+service call.
 
 Repository functions include:
 
@@ -419,6 +573,14 @@ AdministrativeAssignment
 ```
 
 Never store or return plaintext passwords.
+
+Citizen registration and government-user creation share the same strong
+password policy: 8-64 characters with uppercase, lowercase, numeric, and
+special characters required.
+
+Email input is trimmed and normalized to lowercase, and phone input is
+trimmed and validated as a 10-digit Indian mobile number before duplicate
+checks and persistence.
 
 ## 11. Scope Rules for User Creation
 
@@ -515,17 +677,38 @@ REOPENED
 Current complaint routes:
 
 ```http
-GET    /api/v1/complaints/test
-POST   /api/v1/complaints
+POST   /api/v1/complaints (CITIZEN only)
 GET    /api/v1/complaints/my
+GET    /api/v1/complaints/managed
 GET    /api/v1/complaints/:id
 PATCH  /api/v1/complaints/:id/assign
 PATCH  /api/v1/complaints/:id/status
+PATCH  /api/v1/complaints/:id/priority
+PATCH  /api/v1/complaints/:id/reject
 POST   /api/v1/complaints/:id/dispute
 PATCH  /api/v1/complaints/:id/reopen
 PATCH  /api/v1/complaints/:complaintId/close
 GET    /api/v1/complaints/:complaintId/history
 ```
+
+The citizen complaint list accepts optional `status` and `priority` filters,
+plus bounded `page` and `pageSize` query parameters with defaults of 1 and 25,
+maximum page 10,000, and maximum page size 100. The filters are always combined with the
+authenticated creator's user ID. The service also verifies that the requester
+is an active database-backed `CITIZEN`; inactive users and government users
+receive `403`. Its response contains `items` and pagination metadata.
+
+Complaint status history accepts the same bounded `page` and `pageSize`
+parameters, with the same page bounds, and returns paginated `items` with
+pagination metadata.
+
+The managed complaint queue accepts optional `status`, `priority`, `page`, and
+`pageSize` query parameters. `priority` accepts `LOW`, `MEDIUM`, `HIGH`, or
+`URGENT`. Pagination defaults to page 1 with 25 items, caps page numbers at
+10,000, and caps page size at 100. The service requires the authenticated requester ID, verifies
+the active database role, and derives the queue scope from the requester's
+administrative assignment. The response contains `items` and pagination
+metadata.
 
 **Do not change PATCH to PUT or alter paths based on generic documentation. The repository is authoritative.**
 
@@ -534,6 +717,7 @@ GET    /api/v1/complaints/:complaintId/history
 Complaint assignment currently checks:
 
 - complaint exists
+- complaint is not CLOSED or REJECTED
 - requesting user exists
 - requesting user has an appropriate admin role
 - target officer exists and is an OFFICER
@@ -544,13 +728,83 @@ Complaint assignment currently checks:
 - requester has scope access to officer
 - assignment is then performed
 
+Complaint rejection is available to authorized administrators with scope access
+through `PATCH /api/v1/complaints/:id/reject`. It accepts a required reason,
+rejects only non-terminal complaints, atomically appends `REJECTED` history,
+and writes a `COMPLAINT_REJECTED` audit record. Cross-scope administrators are
+rejected with `403`.
+
 Complaint closing checks:
 
 - complaint is in the appropriate resolved state
 - requester is an authorized administrator
 - requester has scope access to complaint
 
-Complaint status-history access allows appropriate complaint participants such as the citizen/creator and assigned officer, plus authorized administrators with scope access.
+Complaint priority changes are restricted to active administrators with scope
+access to the complaint. They accept `LOW`, `MEDIUM`, `HIGH`, or `URGENT`, are
+rejected for closed or rejected complaints, and atomically write a
+`COMPLAINT_PRIORITY_CHANGED` audit event plus a creator notification.
+The priority update also uses an expected current status and priority in its
+database predicate, so a concurrent terminal-state transition returns `409`
+instead of applying a stale priority change.
+
+Complaint lifecycle mutations use atomic expected-status updates inside the
+transaction. If a concurrent request changes the complaint first, the API
+returns `409` instead of appending a conflicting status-history entry. This
+covers assignment, officer status updates, dispute, reopen, reject, and close
+operations. Assignment also requires the complaint to retain the status that
+was authorized before writing the officer assignment. Officer status and
+reopen updates additionally require the complaint to still be assigned to the
+same officer that passed service authorization, preventing stale officers from
+mutating after reassignment.
+Status updates and reopen operations also verify that the assigned actor is
+still an active `OFFICER`, rather than trusting the assignment ID alone.
+Assignment, close, reject, and history services likewise reject inactive
+administrators/users even when called directly without the HTTP middleware.
+
+Complaint detail and status-history access allow appropriate active complaint
+participants: the creator must still have the `CITIZEN` role and the assigned
+participant must still have the `OFFICER` role. Participant ID matches alone do
+not grant access, and inactive or unknown users are rejected. Authorized
+administrators continue to require scope access. Complaint detail reads derive
+the administrator role and scope from the database-backed requester rather than
+accepting caller-supplied authorization context.
+
+Managed complaint queue reads reject inactive requesters and role-mismatched
+direct service calls; caller-supplied role or scope values cannot broaden the
+queue.
+
+Disputing a resolved complaint applies the same database-backed requirement:
+only the active citizen who created it may dispute it.
+
+Complaint creation is restricted to authenticated `CITIZEN` users at both the
+route and service layers. The service also re-checks that the database user is
+active and still has the `CITIZEN` role. Government roles and inactive users
+authenticate or resolve normally but receive `403` when attempting to create
+citizen complaints.
+
+Authentication successes and security-sensitive complaint mutations are also written to `AuditLog` in the
+same transaction as the mutation. Current actions include complaint creation,
+assignment, status changes, disputes, reopen operations, and closure. Audit
+metadata contains the relevant department, officer, status transition, reason,
+or cycle information without storing passwords or other credentials.
+
+Complaint assignment and lifecycle changes also create user-scoped
+notifications transactionally. Notifications are exposed through:
+
+```http
+GET   /api/v1/notifications
+GET   /api/v1/notifications/unread-count
+PATCH /api/v1/notifications/:notificationId/read
+PATCH /api/v1/notifications/read-all
+```
+
+These routes require authentication and always filter by the authenticated user
+ID. The notification services also verify that the requester is an active
+database-backed user. Notification listing supports bounded pagination and an
+optional `isRead` filter. Individual or bulk read operations cannot affect
+another user's notifications. Individual marking returns `404` when the
+notification belongs to another user or does not exist.
 
 Inspect the current service/repository before changing these rules.
 
@@ -628,7 +882,8 @@ Department:
 - Sanitation
 ```
 
-The Sanitation department is linked to the municipality.
+The Sanitation department is created or upserted under the municipality; the
+seed is safe to run against a fresh or already-seeded development database.
 
 The seed does not currently create all government users.
 
@@ -671,7 +926,39 @@ Missing authentication → 401
 Duplicate phone → 409
 ```
 
+Refresh-token integration coverage verifies login issuance, successful rotation,
+database revocation of the previous token, replay rejection, and logout
+revocation.
+
+Automated unit checks currently cover authentication failures, request error
+mapping, hierarchy role restrictions, administrative scope rules, government
+user management scope rules, complaint status transitions, complaint scope
+rules, role-authorization middleware behavior, and pagination query bounds. The opt-in database integration suite is
+present in both administration and complaint modules and covers cross-scope
+creation, hierarchy lookup, user-management, assignment, status, close,
+dispute, reopen, history authorization boundaries, complaint audit logging, and
+successful-login timestamp updates. Administration integration coverage also
+rejects inactive and role-mismatched read requesters. The full thirteen-test
+integration suite passes against the local PostgreSQL 15 cluster after applying
+migrations and seeding the database; the route-level protected-endpoint
+integration tests also pass against the real Express app, including
+authenticated citizen and super-administrator allowed/forbidden routes, forged
+JWT roles, deactivated-user rejection, invalid/malformed bearer tokens, and
+HTTP login/refresh/logout rotation and revocation.
+The same route suite covers password rotation, old-password rejection, and
+post-change refresh-session invalidation.
+The same route suite covers notification ownership, read-all behavior, and
+inactive-user rejection, plus citizen complaint creation and complaint-owner
+detail access boundaries. It also covers HTTP government-user creation denial
+for role escalation, cross-scope targets, and mismatched hierarchy IDs.
+
 An earlier invalid JWT test was caused by using an altered/redacted token. A fresh unmodified token subsequently worked.
+
+The notification migration and Prisma schema require both `DATABASE_URL` and
+`DIRECT_DATABASE_URL` for CLI validation/migration operations. The configured
+Neon endpoint remains unreachable in this workspace, so remote database
+verification is still environment-dependent even though local integration
+verification is available.
 
 ## 17. Progress Dashboard
 
@@ -679,7 +966,7 @@ An earlier invalid JWT test was caused by using an altered/redacted token. A fre
 
 ```text
 PRISM BACKEND
-████████████░░░░░░░░  ~60%
+█████████████░░░░░░░  ~66%
 ```
 
 ### Implemented
@@ -698,12 +985,33 @@ PRISM BACKEND
 [██████████] Scope loaded into req.user
 [██████████] Government user validation
 [██████████] Government user creation
+[██████████] Scoped government-user listing
+[██████████] Scoped government-user status management
+[██████████] Scoped administrative hierarchy lookup
 [██████████] Hierarchy/child-role rules
 [██████████] Administrative scope validation
 [██████████] hasScopeAccess()
 [██████████] Complaint assignment authorization
 [██████████] Complaint close authorization
 [██████████] Complaint history authorization
+[██████████] Scoped managed complaint queue
+[██████████] Bounded complaint and user-list pagination
+[██████████] Database readiness health check
+[██████████] Atomic complaint lifecycle transitions
+[██████████] Complaint mutation audit logging
+[██████████] Scoped complaint priority workflow
+[██████████] Managed complaint priority filtering
+[██████████] Scoped complaint rejection workflow
+[██████████] Route and authentication input hardening
+[██████████] Successful-login timestamp tracking
+[██████████] User-scoped complaint notifications
+[██████████] Government-user creation audit logging
+[██████████] Scoped government-user detail lookup with requester verification
+[██████████] Scoped government-user list filters with requester verification
+[██████████] Scoped administrative hierarchy lookup with requester verification
+[██████████] Authentication endpoint rate limiting
+[██████████] Hashed rotating refresh tokens
+[██████████] Validated text input normalization
 ```
 
 ### Manually tested
@@ -717,31 +1025,39 @@ PRISM BACKEND
 ### In progress / immediate next
 
 ```text
-[░░░░░░░░░░] Negative/security testing
-[░░░░░░░░░░] Cross-scope authorization testing
-[░░░░░░░░░░] Role-escalation testing
-[░░░░░░░░░░] Comprehensive complaint lifecycle testing
-[░░░░░░░░░░] Automated API/unit/integration tests
+[██████████] Negative/security test coverage added and locally executed
+[██████████] Cross-scope authorization cases automated and locally executed
+[██████████] Role-escalation unit coverage
+[██████████] Complaint lifecycle tests cover core transitions and boundaries
+[████████░░] Automated unit/integration tests; local passes, Neon remains unavailable
 ```
 
 ### Remaining / not yet completed
 
 ```text
 [░░░░░░░░░░] Additional administration endpoints
-[░░░░░░░░░░] Broader complaint workflow hardening
-[░░░░░░░░░░] Notifications
-[░░░░░░░░░░] Audit logging
-[░░░░░░░░░░] API hardening
-[░░░░░░░░░░] Comprehensive automated coverage
-[░░░░░░░░░░] Production readiness
+[██████░░░░] Broader complaint workflow hardening
+[██████████] Notifications for complaint assignment and lifecycle events
+[██████████] Audit logging for government-user and complaint mutations
+[██████░░░░] API hardening
+[██████░░░░] Comprehensive automated coverage
+[██████░░░░] Production readiness
 [░░░░░░░░░░] Frontend
 ```
+
+Dependency maintenance currently passes build, Prisma validation/generation,
+and unit tests. `npm audit --omit=dev` has no remaining `qs` or Morgan finding,
+but still reports the Prisma 6 transitive `deepmerge-ts` advisory; resolving
+that requires a Prisma dependency change beyond the currently validated line
+and should be handled as a separate upgrade review.
 
 Do not treat every unchecked item as a fixed product requirement; requirements may evolve.
 
 ## 18. Immediate Next Milestone
 
-Before implementing a large new feature, complete negative/security testing.
+Negative/security testing is complete through both service and HTTP-route
+coverage. The next milestone is broader complaint workflow hardening and API
+production readiness, while preserving the existing authorization boundaries.
 
 Recommended cases:
 
@@ -755,7 +1071,8 @@ Recommended cases:
 8. Invalid/missing scope IDs are rejected.
 9. Parent/child administrative relationships are enforced.
 
-Then add automated tests for these cases.
+These cases are now covered by automated integration and unit tests. Extend
+the same pattern to any new administration or complaint endpoint.
 
 ## 19. Security Rules
 
@@ -796,6 +1113,10 @@ return ApiResponse
 next(error)
 ```
 
+Complaint resource IDs and government-user status route IDs are validated as
+UUIDs in their controllers before service/database access. Malformed route IDs
+are therefore returned as request-validation errors rather than Prisma errors.
+
 Services contain business rules and authorization that depends on resources.
 
 Repositories contain Prisma/database operations.
@@ -825,6 +1146,21 @@ For schema changes:
 5. Regenerate Prisma Client if required.
 6. Run typecheck/build/tests.
 
+Database workflow scripts are available from the repository root and backend
+workspace:
+
+```text
+npm run db:validate
+npm run db:generate
+npm run db:migrate:deploy
+```
+
+The Prisma commands require both `DATABASE_URL` and `DIRECT_DATABASE_URL`.
+
+Complaint pagination is backed by compound indexes on creator/department and
+creation time, plus complaint-history creation time. The migration is
+`20260910120000_add_complaint_pagination_indexes`.
+
 ## 22. Error Handling
 
 Use the existing `ApiError` and global error middleware.
@@ -839,6 +1175,10 @@ Use appropriate status codes such as:
 404 missing resource
 409 duplicate unique resource
 ```
+
+Global error handling maps Prisma unique-constraint errors (`P2002`) to the
+same `409` response, covering duplicate races that pass service-level
+pre-checks.
 
 ## 23. Git Workflow
 
@@ -889,7 +1229,7 @@ Do not merge to `main` merely because code compiles.
 
 ## 24. Known Minor Technical Debt
 
-There are still development `console.log()` statements such as route-loading logs. ESLint may report these as warnings. Do not mix cleanup into unrelated feature work unless necessary.
+There are still development `console.log()` statements in the seed, error, and server startup paths. ESLint may report these as warnings. Do not mix cleanup into unrelated feature work unless necessary.
 
 Automated test coverage is behind manual verification.
 

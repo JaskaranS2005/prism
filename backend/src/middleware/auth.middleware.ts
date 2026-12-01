@@ -8,11 +8,13 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   try {
     const authHeader = req.headers.authorization;
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    const bearerMatch = authHeader?.match(/^Bearer ([^\s]+)$/);
+
+    if (!bearerMatch) {
       throw new ApiError(401, "Authentication required.");
     }
 
-    const token = authHeader.split(" ")[1];
+    const token = bearerMatch[1];
 
     const payload = verifyAccessToken(token);
 

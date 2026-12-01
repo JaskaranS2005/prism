@@ -125,22 +125,36 @@ async function main(): Promise<void> {
   console.log(`✅ Municipality seeded: ${municipality.name}`);
 
   // ==========================================
-  // 5. LINK EXISTING DEPARTMENT
+  // 5. SEED DEPARTMENT
   // ==========================================
 
-  const updatedDepartments = await prisma.department.updateMany({
+  const unlinkedDepartment = await prisma.department.findFirst({
     where: {
       name: "Sanitation",
       municipalityId: null,
     },
-    data: {
-      municipalityId: municipality.id,
-    },
   });
+  const department = unlinkedDepartment
+    ? await prisma.department.update({
+        where: { id: unlinkedDepartment.id },
+        data: { municipalityId: municipality.id, isActive: true },
+      })
+    : await prisma.department.upsert({
+        where: {
+          municipalityId_name: {
+            municipalityId: municipality.id,
+            name: "Sanitation",
+          },
+        },
+        update: { isActive: true },
+        create: {
+          name: "Sanitation",
+          municipalityId: municipality.id,
+          isActive: true,
+        },
+      });
 
-  console.log(
-    `✅ Sanitation department linked to municipality. Updated: ${updatedDepartments.count}`
-  );
+  console.log(`✅ Department seeded: ${department.name}`);
 
   console.log("✅ Administrative hierarchy seeded successfully.");
 }

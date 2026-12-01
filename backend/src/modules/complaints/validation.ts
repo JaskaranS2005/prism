@@ -1,21 +1,34 @@
 import { z } from "zod";
+import { ComplaintPriority, ComplaintStatus } from "@prisma/client";
+import { boundedPageSchema } from "../../utils/validation.js";
 
 export const createComplaintSchema = z.object({
-  title: z.string().min(5, "Title must be at least 5 characters.").max(150),
+  title: z.string().trim().min(5, "Title must be at least 5 characters.").max(150),
 
-  description: z.string().min(20, "Description must be at least 20 characters.").max(5000),
+  description: z.string().trim().min(20, "Description must be at least 20 characters.").max(5000),
 
   departmentId: z.uuid(),
+});
+
+export const complaintIdParamSchema = z.object({
+  id: z.uuid(),
+});
+
+export const complaintResourceParamSchema = z.object({
+  complaintId: z.uuid(),
 });
 
 export const assignComplaintSchema = z.object({
   officerId: z.uuid(),
 });
+export const updateComplaintPrioritySchema = z.object({
+  priority: z.enum(ComplaintPriority),
+});
 export const updateComplaintStatusSchema = z
   .object({
     status: z.enum(["PENDING", "UNDER_REVIEW", "IN_PROGRESS", "RESOLVED", "REJECTED", "CLOSED"]),
 
-    resolutionNote: z.string().min(10).max(1000).optional(),
+    resolutionNote: z.string().trim().min(10).max(1000).optional(),
   })
   .refine(
     (data) =>
@@ -29,12 +42,40 @@ export const updateComplaintStatusSchema = z
 export const disputeComplaintSchema = z.object({
   reason: z
     .string()
+    .trim()
     .min(10, "Dispute reason must be at least 10 characters.")
     .max(1000, "Dispute reason cannot exceed 1000 characters."),
 });
 export const reopenComplaintSchema = z.object({
   reason: z
     .string()
+    .trim()
     .min(10, "Reopen reason must be at least 10 characters.")
     .max(1000, "Reopen reason cannot exceed 1000 characters."),
+});
+export const rejectComplaintSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "Rejection reason must be at least 10 characters.")
+    .max(1000, "Rejection reason cannot exceed 1000 characters."),
+});
+
+export const managedComplaintsQuerySchema = z.object({
+  status: z.enum(ComplaintStatus).optional(),
+  priority: z.enum(ComplaintPriority).optional(),
+  page: boundedPageSchema,
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const myComplaintsQuerySchema = z.object({
+  status: z.enum(ComplaintStatus).optional(),
+  priority: z.enum(ComplaintPriority).optional(),
+  page: boundedPageSchema,
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const complaintHistoryQuerySchema = z.object({
+  page: boundedPageSchema,
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
