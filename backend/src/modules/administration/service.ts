@@ -1,4 +1,4 @@
-import { Prisma, RoleType } from "@prisma/client";
+import { Prisma, RoleType } from "../../generated/prisma/client.js";
 import { z } from "zod";
 import ApiError from "../../utils/ApiError.js";
 import { hashPassword } from "../../utils/password.js";

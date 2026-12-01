@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import test from "node:test";
 
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../generated/prisma/client.js";
 
 import app from "../app.js";
 import { generateAccessToken } from "../config/jwt.js";

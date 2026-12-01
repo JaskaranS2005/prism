@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ComplaintPriority, ComplaintStatus } from "@prisma/client";
+import { ComplaintPriority, ComplaintStatus } from "../../generated/prisma/client.js";
 import { boundedPageSchema } from "../../utils/validation.js";
 
 export const createComplaintSchema = z.object({

@@ -1,4 +1,4 @@
-import { ComplaintPriority, ComplaintStatus, Prisma } from "@prisma/client";
+import { ComplaintPriority, ComplaintStatus, Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { CreateComplaintInput } from "./types.js";
 

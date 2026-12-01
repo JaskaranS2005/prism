@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import ApiError from "../utils/ApiError.js";
 import { verifyAccessToken } from "../config/jwt.js";
 import { findUserById } from "../modules/auth/repository.js";
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../generated/prisma/client.js";
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   try {

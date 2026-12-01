@@ -1,5 +1,5 @@
 import "express";
-import type { RoleType } from "@prisma/client";
+import type { RoleType } from "../generated/prisma/client.js";
 
 declare global {
   namespace Express {

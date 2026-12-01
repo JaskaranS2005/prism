@@ -4,7 +4,7 @@
 
 ## Current implementation
 
-- Node.js 24, Express 5, TypeScript, and Prisma 6
+- Node.js 24, Express 5, TypeScript, and Prisma 7
 - PostgreSQL, including Neon
 - JWT access tokens with rotating, hashed refresh tokens
 - Citizen complaints, administrative hierarchy and scope checks, audit events, and user notifications
@@ -44,6 +44,8 @@ The local API listens on `http://localhost:8000` by default. Its prefix is `/api
 | `TRUST_PROXY`              | Set `true` only when requests come through a trusted reverse proxy        |
 
 Keep real credentials in an untracked local environment file or the hosting provider’s secret manager. Never commit database or JWT secrets.
+
+Prisma 7 generates its client under `backend/src/generated/prisma`; run `npm run db:generate` after every clean install or schema change. The API uses `DATABASE_URL`, while Prisma CLI commands use `DIRECT_DATABASE_URL` when it is available and otherwise fall back to `DATABASE_URL`. For Neon, use the pooled URL for the API and the direct URL for migrations and seeding.
 
 ## API checks
 

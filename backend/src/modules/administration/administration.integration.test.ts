@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { hashPassword } from "../../utils/password.js";
 import { refreshAccessToken } from "../auth/service.js";

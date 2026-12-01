@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { RoleType } from "@prisma/client";
-import { ComplaintPriority, ComplaintStatus } from "@prisma/client";
+import { RoleType } from "../../generated/prisma/client.js";
+import { ComplaintPriority, ComplaintStatus } from "../../generated/prisma/client.js";
 import {
   buildManagedComplaintScopeFilter,
   buildManagedComplaintFilter,

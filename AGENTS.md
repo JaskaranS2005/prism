@@ -35,7 +35,7 @@ Business/resource authorization belongs in services where the resource scope is 
 - Node.js 24
 - Express 5
 - TypeScript, strict mode
-- Prisma 6.19.3
+- Prisma 7.10.1 with `@prisma/adapter-pg`
 - PostgreSQL / Neon
 - JWT authentication
 - bcrypt password hashing through the existing password utility
@@ -45,6 +45,13 @@ Business/resource authorization belongs in services where the resource scope is 
 - ESM imports use `.js` extensions where required by the project
 
 Do not replace the stack or introduce major dependencies without a concrete reason.
+
+Prisma 7 uses `backend/prisma.config.ts` for CLI configuration and generates
+the client into the ignored `backend/src/generated/prisma/` directory. Run
+`npm run db:generate` after a clean install or schema change. The API uses the
+pooled `DATABASE_URL` through the PostgreSQL adapter. Prisma CLI commands use
+`DIRECT_DATABASE_URL` when it is configured, otherwise `DATABASE_URL`; use
+Neon’s direct connection for migrations and seeds.
 
 ## 3. Repository Structure
 
@@ -954,8 +961,8 @@ for role escalation, cross-scope targets, and mismatched hierarchy IDs.
 
 An earlier invalid JWT test was caused by using an altered/redacted token. A fresh unmodified token subsequently worked.
 
-The notification migration and Prisma schema require both `DATABASE_URL` and
-`DIRECT_DATABASE_URL` for CLI validation/migration operations. On 2026-12-01,
+The notification migration and Prisma schema require `DATABASE_URL`; Prisma CLI
+commands prefer `DIRECT_DATABASE_URL` when it is configured. On 2026-12-01,
 all 10 migrations were applied to an isolated, expiring Neon development
 branch. The 13-test database integration suite passed against that branch.
 The branch is for verification only; no migration was applied to the Neon
@@ -1018,6 +1025,8 @@ deployment, operational setup, and frontend work remain.
 [██████████] Neon migration verification on an isolated development branch
 [██████████] Backend CI workflow for lint, formatting, Prisma, build, and unit tests
 [██████████] Container build and separate migration target added
+[██████████] Prisma 7 migration with PostgreSQL driver adapter
+[██████████] Prisma 7 build, unit tests, and Neon integration suite verification
 ```
 
 ### Manually tested
@@ -1037,7 +1046,7 @@ deployment, operational setup, and frontend work remain.
 [██████████] Complaint lifecycle tests cover core transitions and boundaries
 [██████████] 60 unit tests pass locally
 [██████████] 13 database integration tests pass on isolated Neon development branch
-[████████░░] GitHub Actions workflow added; remote run pending branch synchronization
+[██████████] GitHub Actions workflow passed on the synchronized branch
 ```
 
 ### Remaining / not yet completed
@@ -1054,11 +1063,13 @@ deployment, operational setup, and frontend work remain.
 [░░░░░░░░░░] Frontend
 ```
 
-Dependency maintenance currently passes build, Prisma validation/generation,
-and unit tests. `npm audit --omit=dev` has no remaining `qs` or Morgan finding,
-but still reports the Prisma 6 transitive `deepmerge-ts` advisory; resolving
-that requires a Prisma dependency change beyond the currently validated line
-and should be handled as a separate upgrade review.
+Dependency maintenance passes build, Prisma validation/generation, unit tests,
+and the isolated-Neon integration suite. `npm audit --omit=dev` has no critical
+findings after updating `cross-spawn`. It still reports three high findings in
+Prisma 7’s `@prisma/config` dependency on `effect`; npm's only proposed action
+is an incorrect downgrade to unsupported Prisma 6.12. Do not apply that
+downgrade. Recheck the Prisma advisory when a supported upstream release is
+available.
 
 Do not treat every unchecked item as a fixed product requirement; requirements may evolve.
 
@@ -1168,7 +1179,8 @@ npm run db:generate
 npm run db:migrate:deploy
 ```
 
-The Prisma commands require both `DATABASE_URL` and `DIRECT_DATABASE_URL`.
+The Prisma CLI requires a database URL. `prisma.config.ts` chooses
+`DIRECT_DATABASE_URL` when present and otherwise uses `DATABASE_URL`.
 
 Complaint pagination is backed by compound indexes on creator/department and
 creation time, plus complaint-history creation time. The migration is

@@ -1,7 +1,15 @@
 /// <reference types="node" />
-import { PrismaClient, RoleType } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient, RoleType } from "../src/generated/prisma/client.js";
+import { env } from "../src/config/env.js";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({
+    connectionString: env.DIRECT_DATABASE_URL ?? env.DATABASE_URL,
+    max: 1,
+    connectionTimeoutMillis: 5_000,
+  }),
+});
 
 const roles = [
   {

@@ -1,4 +1,4 @@
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../generated/prisma/client.js";
 import { NextFunction, Request, Response } from "express";
 import ApiError from "../utils/ApiError.js";
 

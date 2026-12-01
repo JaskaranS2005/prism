@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../../generated/prisma/client.js";
 import { hasScopeAccess } from "./scope.js";
 
 test("SUPER_ADMIN can access any administrative scope", () => {

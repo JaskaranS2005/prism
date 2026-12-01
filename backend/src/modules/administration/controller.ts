@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../../generated/prisma/client.js";
 
 import { ApiResponse } from "../../utils/ResponseWrapper.js";
 import {

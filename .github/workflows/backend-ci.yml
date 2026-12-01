@@ -37,7 +37,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npx prettier --check backend/src backend/prisma/seed.ts backend/package.json package.json README.md .github/workflows/backend-ci.yml
+      - run: npx prettier --check backend/src backend/prisma.config.ts backend/prisma/seed.ts backend/package.json package.json README.md .github/workflows/backend-ci.yml
       - name: Validate and generate Prisma client
         run: |
           npm run db:validate

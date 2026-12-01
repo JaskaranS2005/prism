@@ -25,7 +25,12 @@ import {
   UpdateComplaintStatusInput,
   ReopenComplaintInput,
 } from "./types.js";
-import { ComplaintPriority, ComplaintStatus, Prisma, RoleType } from "@prisma/client";
+import {
+  ComplaintPriority,
+  ComplaintStatus,
+  Prisma,
+  RoleType,
+} from "../../generated/prisma/client.js";
 import { z } from "zod";
 import {
   assignComplaintSchema,

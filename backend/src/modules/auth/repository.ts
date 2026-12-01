@@ -1,4 +1,4 @@
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../../generated/prisma/client.js";
 
 import { prisma } from "../../lib/prisma.js";
 import { RegisterUserInput } from "./types.js";

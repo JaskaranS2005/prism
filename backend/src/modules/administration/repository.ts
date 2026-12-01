@@ -1,5 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
-import { Prisma, RoleType } from "@prisma/client";
+import { Prisma, RoleType } from "../../generated/prisma/client.js";
 
 export async function findRoleByName(roleName: RoleType) {
   return prisma.role.findUnique({

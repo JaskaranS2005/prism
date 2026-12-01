@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/auth.middleware.js";
-import { RoleType } from "@prisma/client";
+import { RoleType } from "../../generated/prisma/client.js";
 import { authorize } from "../../middleware/authorize.middleware.js";
 import { complaintCreationRateLimit } from "../../middleware/rate-limit.middleware.js";
 import {
