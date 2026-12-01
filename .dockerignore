@@ -1,0 +1,13 @@
+.git
+.github
+.agents
+.codex
+Jas
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/.DS_Store
+backend/.env
+backend/.env.*
+!backend/.env.example

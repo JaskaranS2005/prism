@@ -1,0 +1,289 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleType {
+  SUPER_ADMIN
+  STATE_ADMIN
+  DISTRICT_ADMIN
+  MUNICIPAL_ADMIN
+  DEPARTMENT_HEAD
+  OFFICER
+  CITIZEN
+}
+
+enum ComplaintStatus {
+  PENDING
+  UNDER_REVIEW
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+  CLOSED
+  DISPUTED
+  REOPENED
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        RoleType @unique
+  description String?
+
+  users User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id       String @id @default(uuid())
+  fullName String
+  email    String @unique
+  phone    String @unique
+
+  passwordHash String
+
+  avatarUrl   String?
+  lastLoginAt DateTime?
+
+  isVerified Boolean @default(false)
+  isActive   Boolean @default(true)
+
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  complaintsCreated  Complaint[]              @relation("ComplaintCreator")
+  complaintsAssigned Complaint[]              @relation("ComplaintAssignee")
+  statusHistory      ComplaintStatusHistory[]
+  auditLogs          AuditLog[]              @relation("AuditLogActor")
+  notifications      Notification[]
+  refreshTokens      RefreshToken[]
+
+  administrativeAssignment AdministrativeAssignment?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([roleId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model AdministrativeAssignment {
+  id String @id @default(uuid())
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  stateId String?
+  state   State?  @relation(fields: [stateId], references: [id], onDelete: Restrict)
+
+  districtId String?
+  district   District? @relation(fields: [districtId], references: [id], onDelete: Restrict)
+
+  municipalityId String?
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id], onDelete: Restrict)
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stateId])
+  @@index([districtId])
+  @@index([municipalityId])
+  @@index([departmentId])
+}
+
+model State {
+  id       String  @id @default(uuid())
+  name     String  @unique
+  code     String  @unique
+  isActive Boolean @default(true)
+
+  districts District[]
+
+  administrativeAssignments AdministrativeAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model District {
+  id       String  @id @default(uuid())
+  name     String
+  isActive Boolean @default(true)
+
+  stateId String
+  state   State  @relation(fields: [stateId], references: [id], onDelete: Restrict)
+
+  municipalities Municipality[]
+
+  administrativeAssignments AdministrativeAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([stateId, name])
+  @@index([stateId])
+}
+
+model Municipality {
+  id       String  @id @default(uuid())
+  name     String
+  isActive Boolean @default(true)
+
+  districtId String
+  district   District @relation(fields: [districtId], references: [id], onDelete: Restrict)
+
+  departments Department[]
+
+  administrativeAssignments AdministrativeAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([districtId, name])
+  @@index([districtId])
+}
+
+model Department {
+  id          String  @id @default(uuid())
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+
+  municipalityId String?
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id])
+
+  complaints Complaint[]
+
+  administrativeAssignments AdministrativeAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([municipalityId, name])
+  @@index([municipalityId])
+}
+
+model Complaint {
+  id String @id @default(uuid())
+
+  title       String
+  description String
+
+  status   ComplaintStatus   @default(PENDING)
+  priority ComplaintPriority @default(MEDIUM)
+
+  createdById String
+  createdBy   User   @relation("ComplaintCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  assignedOfficerId String?
+  assignedOfficer   User?   @relation("ComplaintAssignee", fields: [assignedOfficerId], references: [id], onDelete: SetNull)
+
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  resolvedAt DateTime?
+  closedAt   DateTime?
+
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+  statusHistory ComplaintStatusHistory[]
+  notifications Notification[]
+
+  @@index([createdById])
+  @@index([createdById, createdAt])
+  @@index([departmentId])
+  @@index([departmentId, createdAt])
+  @@index([assignedOfficerId])
+  @@index([status])
+}
+
+model ComplaintStatusHistory {
+  id String @id @default(uuid())
+
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  status ComplaintStatus
+
+  changedById String
+  changedBy   User   @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  reason         String?
+  resolutionNote String?
+
+  cycleNumber Int @default(1)
+
+  createdAt DateTime @default(now())
+
+  @@index([complaintId])
+  @@index([complaintId, createdAt])
+  @@index([changedById])
+  @@index([status])
+  @@index([complaintId, cycleNumber])
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  actorId String?
+  actor   User?  @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  complaintId String?
+  complaint   Complaint? @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  type    String
+  title   String
+  message String
+  isRead  Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isRead, createdAt])
+  @@index([complaintId])
+}
