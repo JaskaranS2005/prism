@@ -1065,11 +1065,9 @@ deployment, operational setup, and frontend work remain.
 
 Dependency maintenance passes build, Prisma validation/generation, unit tests,
 and the isolated-Neon integration suite. `npm audit --omit=dev` has no critical
-findings after updating `cross-spawn`. It still reports three high findings in
-Prisma 7’s `@prisma/config` dependency on `effect`; npm's only proposed action
-is an incorrect downgrade to unsupported Prisma 6.12. Do not apply that
-downgrade. Recheck the Prisma advisory when a supported upstream release is
-available.
+or high findings after pinning Prisma's transitive `effect` dependency to the
+first patched 3.22 release. The exact override is recorded in the root
+`package.json` and lockfile; recheck it after Prisma dependency updates.
 
 Do not treat every unchecked item as a fixed product requirement; requirements may evolve.
 

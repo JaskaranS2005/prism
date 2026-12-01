@@ -52,3 +52,7 @@ jobs:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/prism
           DIRECT_DATABASE_URL: postgresql://ci:ci@localhost:5432/prism
           JWT_SECRET: ci-only-secret-that-is-long-enough-for-validation
+      - name: Build application and migration images
+        run: |
+          docker build -f backend/Dockerfile --target runtime -t prism-backend:ci .
+          docker build -f backend/Dockerfile --target migrate -t prism-backend-migrate:ci .
