@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 10198)
+Total output lines: 1403
+
 # PRISM — Codex Development Guide
 
 > Persistent project context for Codex and other AI coding agents.
@@ -751,19 +754,7 @@ instead of applying a stale priority change.
 Complaint lifecycle mutations use atomic expected-status updates inside the
 transaction. If a concurrent request changes the complaint first, the API
 returns `409` instead of appending a conflicting status-history entry. This
-covers assignment, officer status updates, dispute, reopen, reject, and close
-operations. Assignment also requires the complaint to retain the status that
-was authorized before writing the officer assignment. Officer status and
-reopen updates additionally require the complaint to still be assigned to the
-same officer that passed service authorization, preventing stale officers from
-mutating after reassignment.
-Status updates and reopen operations also verify that the assigned actor is
-still an active `OFFICER`, rather than trusting the assignment ID alone.
-Assignment, close, reject, and history services likewise reject inactive
-administrators/users even when called directly without the HTTP middleware.
-
-Complaint detail and status-history access allow appropriate active complaint
-participants: the creator must still have the `CITIZEN` role and the assigned
+covers …198 tokens truncated…pants: the creator must still have the `CITIZEN` role and the assigned
 participant must still have the `OFFICER` role. Participant ID matches alone do
 not grant access, and inactive or unknown users are rejected. Authorized
 administrators continue to require scope access. Complaint detail reads derive
@@ -955,10 +946,12 @@ for role escalation, cross-scope targets, and mismatched hierarchy IDs.
 An earlier invalid JWT test was caused by using an altered/redacted token. A fresh unmodified token subsequently worked.
 
 The notification migration and Prisma schema require both `DATABASE_URL` and
-`DIRECT_DATABASE_URL` for CLI validation/migration operations. The configured
-Neon endpoint remains unreachable in this workspace, so remote database
-verification is still environment-dependent even though local integration
-verification is available.
+`DIRECT_DATABASE_URL` for CLI validation/migration operations. On 2026-12-01,
+all 10 migrations were applied to an isolated, expiring Neon development
+branch. The 13-test database integration suite passed against that branch.
+The branch is for verification only; no migration was applied to the Neon
+production branch. Recreate or refresh the temporary branch before using the
+ignored local `backend/.env.neon-dev` configuration after its expiration.
 
 ## 17. Progress Dashboard
 
@@ -966,7 +959,8 @@ verification is available.
 
 ```text
 PRISM BACKEND
-█████████████░░░░░░░  ~66%
+Implementation and automated verification are substantially complete; public
+deployment, operational setup, and frontend work remain.
 ```
 
 ### Implemented
@@ -1012,6 +1006,9 @@ PRISM BACKEND
 [██████████] Authentication endpoint rate limiting
 [██████████] Hashed rotating refresh tokens
 [██████████] Validated text input normalization
+[██████████] Neon migration verification on an isolated development branch
+[██████████] Backend CI workflow for lint, formatting, Prisma, build, and unit tests
+[██████████] Container build and separate migration target added
 ```
 
 ### Manually tested
@@ -1029,19 +1026,22 @@ PRISM BACKEND
 [██████████] Cross-scope authorization cases automated and locally executed
 [██████████] Role-escalation unit coverage
 [██████████] Complaint lifecycle tests cover core transitions and boundaries
-[████████░░] Automated unit/integration tests; local passes, Neon remains unavailable
+[██████████] 60 unit tests pass locally
+[██████████] 13 database integration tests pass on isolated Neon development branch
+[████████░░] GitHub Actions workflow added; remote run pending branch synchronization
 ```
 
 ### Remaining / not yet completed
 
 ```text
-[░░░░░░░░░░] Additional administration endpoints
+[░░░░░░░░░░] Additional administration endpoints, subject to evolving requirements
 [██████░░░░] Broader complaint workflow hardening
 [██████████] Notifications for complaint assignment and lifecycle events
 [██████████] Audit logging for government-user and complaint mutations
-[██████░░░░] API hardening
-[██████░░░░] Comprehensive automated coverage
-[██████░░░░] Production readiness
+[████████░░] API hardening
+[██████████] Core automated coverage; extend for new endpoints and evolving requirements
+[██████░░░░] Production readiness: choose host, deploy, configure secrets, logs, alerts, and backups
+[░░░░░░░░░░] Container image build not verified locally because Docker is unavailable
 [░░░░░░░░░░] Frontend
 ```
 
@@ -1056,8 +1056,12 @@ Do not treat every unchecked item as a fixed product requirement; requirements m
 ## 18. Immediate Next Milestone
 
 Negative/security testing is complete through both service and HTTP-route
-coverage. The next milestone is broader complaint workflow hardening and API
-production readiness, while preserving the existing authorization boundaries.
+coverage. Core local and isolated-Neon verification is also complete. The next
+milestone is to select a hosting provider, run the container build in an
+environment with Docker, configure production secrets and operations, and
+complete a production-like migration and health-check rehearsal. Continue
+broader complaint workflow hardening while preserving the existing
+authorization boundaries.
 
 Recommended cases:
 
