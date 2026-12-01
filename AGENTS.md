@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 10198)
-Total output lines: 1403
-
 # PRISM — Codex Development Guide
 
 > Persistent project context for Codex and other AI coding agents.
@@ -754,7 +751,19 @@ instead of applying a stale priority change.
 Complaint lifecycle mutations use atomic expected-status updates inside the
 transaction. If a concurrent request changes the complaint first, the API
 returns `409` instead of appending a conflicting status-history entry. This
-covers …198 tokens truncated…pants: the creator must still have the `CITIZEN` role and the assigned
+covers assignment, officer status updates, dispute, reopen, reject, and close
+operations. Assignment also requires the complaint to retain the status that
+was authorized before writing the officer assignment. Officer status and
+reopen updates additionally require the complaint to still be assigned to the
+same officer that passed service authorization, preventing stale officers from
+mutating after reassignment.
+Status updates and reopen operations also verify that the assigned actor is
+still an active `OFFICER`, rather than trusting the assignment ID alone.
+Assignment, close, reject, and history services likewise reject inactive
+administrators/users even when called directly without the HTTP middleware.
+
+Complaint detail and status-history access allow appropriate active complaint
+participants: the creator must still have the `CITIZEN` role and the assigned
 participant must still have the `OFFICER` role. Participant ID matches alone do
 not grant access, and inactive or unknown users are rejected. Authorized
 administrators continue to require scope access. Complaint detail reads derive
