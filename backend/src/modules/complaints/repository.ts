@@ -128,6 +128,55 @@ export async function findDepartmentById(departmentId: string) {
     },
   });
 }
+
+export async function listActiveDepartments(
+  where: Prisma.DepartmentWhereInput,
+  page: number,
+  pageSize: number
+) {
+  const [items, total] = await prisma.$transaction([
+    prisma.department.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        municipality: {
+          select: {
+            id: true,
+            name: true,
+            district: {
+              select: {
+                id: true,
+                name: true,
+                state: { select: { id: true, name: true, code: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
+    prisma.department.count({ where }),
+  ]);
+
+  return {
+    items,
+    pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+  };
+}
+
+export async function findAssignedComplaints(
+  userId: string,
+  query: Prisma.ComplaintWhereInput,
+  page: number,
+  pageSize: number
+) {
+  return findManagedComplaints({ ...query, assignedOfficerId: userId }, page, pageSize);
+}
+
 export async function findComplaintsByUserId(
   where: Prisma.ComplaintWhereInput,
   page: number,

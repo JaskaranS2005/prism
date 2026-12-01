@@ -684,9 +684,11 @@ REOPENED
 Current complaint routes:
 
 ```http
+GET    /api/v1/complaints/departments (public active directory; optional hierarchy filters)
 POST   /api/v1/complaints (CITIZEN only)
 GET    /api/v1/complaints/my
 GET    /api/v1/complaints/managed
+GET    /api/v1/complaints/assigned (OFFICER only; authenticated officer's own queue)
 GET    /api/v1/complaints/:id
 PATCH  /api/v1/complaints/:id/assign
 PATCH  /api/v1/complaints/:id/status

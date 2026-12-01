@@ -16,6 +16,8 @@ import {
   closeComplaint,
   rejectComplaint,
   updateComplaintPriority,
+  getActiveDepartments,
+  getAssignedComplaints,
 } from "./controller.js";
 
 const router = Router();
@@ -27,6 +29,9 @@ const complaintAdminRoles = [
   RoleType.DEPARTMENT_HEAD,
 ];
 
+// Public, active-only reference data lets the complaint form populate before sign-in.
+router.get("/departments", getActiveDepartments);
+
 router.post(
   "/",
   complaintCreationRateLimit,
@@ -36,6 +41,7 @@ router.post(
 );
 
 router.get("/my", authenticate, getMyComplaints);
+router.get("/assigned", authenticate, authorize(RoleType.OFFICER), getAssignedComplaints);
 
 router.get("/managed", authenticate, authorize(...complaintAdminRoles), getManagedComplaints);
 

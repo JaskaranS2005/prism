@@ -15,6 +15,8 @@ import {
   updateComplaintStatus,
   getComplaintStatusHistory,
   findManagedComplaints,
+  findAssignedComplaints,
+  listActiveDepartments,
   COMPLAINT_PRIORITY_CONFLICT,
   COMPLAINT_STATE_CONFLICT,
 } from "./repository.js";
@@ -37,6 +39,7 @@ import {
   complaintHistoryQuerySchema,
   managedComplaintsQuerySchema,
   myComplaintsQuerySchema,
+  activeDepartmentsQuerySchema,
   createComplaintSchema,
   disputeComplaintSchema,
   rejectComplaintSchema,
@@ -195,6 +198,66 @@ export function buildManagedComplaintFilter(
     ...(query.status ? { status: query.status } : {}),
     ...(query.priority ? { priority: query.priority } : {}),
   };
+}
+
+export function buildAssignedComplaintFilter(
+  userId: string,
+  query: z.infer<typeof managedComplaintsQuerySchema>
+): Prisma.ComplaintWhereInput {
+  return {
+    assignedOfficerId: userId,
+    ...(query.status ? { status: query.status } : {}),
+    ...(query.priority ? { priority: query.priority } : {}),
+  };
+}
+
+export function buildActiveDepartmentsFilter(
+  query: z.infer<typeof activeDepartmentsQuerySchema>
+): Prisma.DepartmentWhereInput {
+  return {
+    isActive: true,
+    municipality: {
+      is: {
+        isActive: true,
+        ...(query.municipalityId ? { id: query.municipalityId } : {}),
+        district: {
+          is: {
+            isActive: true,
+            ...(query.districtId ? { id: query.districtId } : {}),
+            state: {
+              is: {
+                isActive: true,
+                ...(query.stateId ? { id: query.stateId } : {}),
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+export async function getActiveDepartmentsService(
+  query: z.infer<typeof activeDepartmentsQuerySchema>
+) {
+  return listActiveDepartments(buildActiveDepartmentsFilter(query), query.page, query.pageSize);
+}
+
+export async function getAssignedComplaintsService(
+  requesterId: string,
+  query: z.infer<typeof managedComplaintsQuerySchema>
+) {
+  const requester = await findUserById(requesterId);
+  if (!requester || !requester.isActive || requester.role.name !== RoleType.OFFICER) {
+    throw new ApiError(403, "Only active officers can view assigned complaints.");
+  }
+
+  return findAssignedComplaints(
+    requesterId,
+    buildAssignedComplaintFilter(requesterId, query),
+    query.page,
+    query.pageSize
+  );
 }
 
 export async function getComplaintByIdService(complaintId: string, userId: string) {

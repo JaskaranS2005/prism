@@ -53,6 +53,27 @@ Prisma 7 generates its client under `backend/src/generated/prisma`; run `npm run
 - `GET /api/v1/health/ready` checks database connectivity and returns `503` when the database cannot be reached.
 - Import and exercise routes in Postman using the `/api/v1` prefix. Route definitions are in `backend/src/modules/*/routes.ts` and `backend/src/routes/`.
 
+### Complaint workflow endpoints
+
+| Method  | Endpoint                                  | Access                                             | Purpose                                                                                              |
+| ------- | ----------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/complaints/departments`          | Public                                             | Browse active departments; optional `stateId`, `districtId`, and `municipalityId` filters; paginated |
+| `POST`  | `/api/v1/complaints`                      | Citizen                                            | Submit a complaint with `title`, `description`, and `departmentId`                                   |
+| `GET`   | `/api/v1/complaints/my`                   | Citizen                                            | List the signed-in citizen’s complaints                                                              |
+| `GET`   | `/api/v1/complaints/managed`              | Scoped administrator                               | Review complaints in the administrator’s area                                                        |
+| `GET`   | `/api/v1/complaints/assigned`             | Officer                                            | List only complaints assigned to the signed-in officer                                               |
+| `GET`   | `/api/v1/complaints/:id`                  | Owner, assigned officer, or in-scope administrator | View complaint details                                                                               |
+| `GET`   | `/api/v1/complaints/:complaintId/history` | Complaint participant or in-scope administrator    | View paginated status history                                                                        |
+| `PATCH` | `/api/v1/complaints/:id/assign`           | Scoped administrator                               | Assign a complaint to an in-scope officer with `officerId`                                           |
+| `PATCH` | `/api/v1/complaints/:id/status`           | Assigned officer                                   | Advance the workflow; resolving requires a `resolutionNote`                                          |
+| `PATCH` | `/api/v1/complaints/:id/priority`         | Scoped administrator                               | Change priority                                                                                      |
+| `PATCH` | `/api/v1/complaints/:id/reject`           | Scoped administrator                               | Reject with a required reason                                                                        |
+| `POST`  | `/api/v1/complaints/:id/dispute`          | Complaint’s citizen                                | Dispute a resolved complaint with a reason                                                           |
+| `PATCH` | `/api/v1/complaints/:id/reopen`           | Assigned officer                                   | Reopen a disputed complaint with a reason                                                            |
+| `PATCH` | `/api/v1/complaints/:complaintId/close`   | Scoped administrator                               | Close a resolved complaint                                                                           |
+
+Protected endpoints use `Authorization: Bearer <access-token>`. List responses include `data.items` and `data.pagination`.
+
 ## Build and checks
 
 ```sh

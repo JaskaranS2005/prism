@@ -68,6 +68,14 @@ export const managedComplaintsQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
+export const activeDepartmentsQuerySchema = z.object({
+  stateId: z.uuid().optional(),
+  districtId: z.uuid().optional(),
+  municipalityId: z.uuid().optional(),
+  page: boundedPageSchema,
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export const myComplaintsQuerySchema = z.object({
   status: z.enum(ComplaintStatus).optional(),
   priority: z.enum(ComplaintPriority).optional(),

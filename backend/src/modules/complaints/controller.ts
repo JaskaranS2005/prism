@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { ApiResponse } from "../../utils/ResponseWrapper.js";
 import {
   assignComplaintSchema,
+  activeDepartmentsQuerySchema,
   complaintHistoryQuerySchema,
   complaintIdParamSchema,
   complaintResourceParamSchema,
@@ -17,6 +18,8 @@ import {
   getComplaintStatusHistoryService,
   getManagedComplaintsService,
   updateComplaintPriorityService,
+  getActiveDepartmentsService,
+  getAssignedComplaintsService,
 } from "./service.js";
 import {
   createComplaintService,
@@ -34,6 +37,30 @@ import { reopenComplaintSchema } from "./validation.js";
 type ComplaintParams = {
   id: string;
 };
+
+export async function getActiveDepartments(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = activeDepartmentsQuerySchema.parse(req.query);
+    const departments = await getActiveDepartmentsService(query);
+    return res
+      .status(200)
+      .json(new ApiResponse(true, "Departments fetched successfully.", departments));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAssignedComplaints(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = managedComplaintsQuerySchema.parse(req.query);
+    const complaints = await getAssignedComplaintsService(req.user!.id, query);
+    return res
+      .status(200)
+      .json(new ApiResponse(true, "Assigned complaints fetched successfully.", complaints));
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function createComplaint(req: Request, res: Response, next: NextFunction) {
   try {

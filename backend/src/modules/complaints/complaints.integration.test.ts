@@ -19,6 +19,8 @@ import {
   getComplaintStatusHistoryService,
   getComplaintByIdService,
   getManagedComplaintsService,
+  getActiveDepartmentsService,
+  getAssignedComplaintsService,
   getMyComplaintsService,
   reopenComplaintService,
   rejectComplaintService,
@@ -145,6 +147,15 @@ test("complaint mutations reject cross-scope and unauthorized actors", async () 
     });
     branchA.complaintIds.push(complaint.id);
 
+    const activeDepartments = await getActiveDepartmentsService({ page: 1, pageSize: 50 });
+    assert.ok(activeDepartments.items.some((item) => item.id === branchA!.departmentId));
+    const filteredDepartments = await getActiveDepartmentsService({
+      stateId: branchB.stateId,
+      page: 1,
+      pageSize: 50,
+    });
+    assert.ok(!filteredDepartments.items.some((item) => item.id === branchA!.departmentId));
+
     const staleAssignmentTarget = await createComplaintService(citizenA, RoleType.CITIZEN, {
       title: "Assignment race security test",
       description: "This complaint verifies stale assignment updates cannot bypass terminal state.",
@@ -268,6 +279,17 @@ test("complaint mutations reject cross-scope and unauthorized actors", async () 
       403
     );
     await assignComplaintService(complaint.id, stateAdminA, { officerId: officerA });
+
+    const assignedComplaints = await getAssignedComplaintsService(officerA, {
+      page: 1,
+      pageSize: 25,
+    });
+    assert.ok(assignedComplaints.items.some((item) => item.id === complaint.id));
+    assert.ok(assignedComplaints.items.every((item) => item.assignedOfficer?.id === officerA));
+    await assertServiceError(
+      getAssignedComplaintsService(citizenA, { page: 1, pageSize: 25 }),
+      403
+    );
 
     const assignmentAuditLog = await prisma.auditLog.findFirst({
       where: {

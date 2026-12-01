@@ -512,6 +512,142 @@ test("complaint routes enforce citizen ownership over HTTP", async () => {
   }
 });
 
+test("complaint directory is public and officer queues contain only assigned work", async () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const [officerRole, citizenRole] = await Promise.all([
+    prisma.role.findUniqueOrThrow({ where: { name: RoleType.OFFICER } }),
+    prisma.role.findUniqueOrThrow({ where: { name: RoleType.CITIZEN } }),
+  ]);
+  const state = await prisma.state.create({
+    data: { name: `Route ${suffix} State`, code: `R${suffix.slice(0, 5).toUpperCase()}` },
+  });
+  const district = await prisma.district.create({
+    data: { name: `Route ${suffix} District`, stateId: state.id },
+  });
+  const municipality = await prisma.municipality.create({
+    data: { name: `Route ${suffix} Municipality`, districtId: district.id },
+  });
+  const department = await prisma.department.create({
+    data: { name: `Route ${suffix} Department`, municipalityId: municipality.id },
+  });
+  const [officer, otherOfficer, citizen] = await Promise.all([
+    prisma.user.create({
+      data: {
+        fullName: "Assigned Queue Officer",
+        email: `route-${suffix}-officer@example.invalid`,
+        phone: randomUUID(),
+        passwordHash: await hashPassword("ValidPass1!"),
+        roleId: officerRole.id,
+        administrativeAssignment: {
+          create: {
+            stateId: state.id,
+            districtId: district.id,
+            municipalityId: municipality.id,
+            departmentId: department.id,
+          },
+        },
+      },
+      select: { id: true },
+    }),
+    prisma.user.create({
+      data: {
+        fullName: "Other Queue Officer",
+        email: `route-${suffix}-other@example.invalid`,
+        phone: randomUUID(),
+        passwordHash: await hashPassword("ValidPass1!"),
+        roleId: officerRole.id,
+        administrativeAssignment: {
+          create: {
+            stateId: state.id,
+            districtId: district.id,
+            municipalityId: municipality.id,
+            departmentId: department.id,
+          },
+        },
+      },
+      select: { id: true },
+    }),
+    prisma.user.create({
+      data: {
+        fullName: "Queue Route Citizen",
+        email: `route-${suffix}-citizen@example.invalid`,
+        phone: randomUUID(),
+        passwordHash: await hashPassword("ValidPass1!"),
+        roleId: citizenRole.id,
+      },
+      select: { id: true },
+    }),
+  ]);
+  const [officerComplaint, otherComplaint] = await Promise.all([
+    prisma.complaint.create({
+      data: {
+        title: "Assigned route complaint",
+        description: "This complaint verifies that an officer queue is private to its assignee.",
+        createdById: citizen.id,
+        assignedOfficerId: officer.id,
+        departmentId: department.id,
+      },
+    }),
+    prisma.complaint.create({
+      data: {
+        title: "Other officer route complaint",
+        description: "This complaint must not appear in the first officer's assigned queue.",
+        createdById: citizen.id,
+        assignedOfficerId: otherOfficer.id,
+        departmentId: department.id,
+      },
+    }),
+  ]);
+  const server = createServer(app);
+
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Test server did not expose a TCP address.");
+    const baseUrl = `http://127.0.0.1:${address.port}/api/v1`;
+    const directoryResponse = await fetch(`${baseUrl}/complaints/departments`);
+    const directoryBody = (await directoryResponse.json()) as {
+      data: { items: Array<{ id: string }> };
+    };
+    assert.equal(directoryResponse.status, 200);
+    assert.ok(directoryBody.data.items.some((item) => item.id === department.id));
+
+    const queueResponse = await fetch(`${baseUrl}/complaints/assigned`, {
+      headers: {
+        Authorization: `Bearer ${generateAccessToken({ userId: officer.id, role: RoleType.OFFICER })}`,
+      },
+    });
+    const queueBody = (await queueResponse.json()) as {
+      data: { items: Array<{ id: string }> };
+    };
+    assert.equal(queueResponse.status, 200);
+    assert.ok(queueBody.data.items.some((item) => item.id === officerComplaint.id));
+    assert.ok(!queueBody.data.items.some((item) => item.id === otherComplaint.id));
+
+    const citizenQueueResponse = await fetch(`${baseUrl}/complaints/assigned`, {
+      headers: {
+        Authorization: `Bearer ${generateAccessToken({ userId: citizen.id, role: RoleType.CITIZEN })}`,
+      },
+    });
+    assert.equal(citizenQueueResponse.status, 403);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    await prisma.complaint.deleteMany({
+      where: { id: { in: [officerComplaint.id, otherComplaint.id] } },
+    });
+    await prisma.user.deleteMany({
+      where: { id: { in: [officer.id, otherOfficer.id, citizen.id] } },
+    });
+    await prisma.department.delete({ where: { id: department.id } });
+    await prisma.municipality.delete({ where: { id: municipality.id } });
+    await prisma.district.delete({ where: { id: district.id } });
+    await prisma.state.delete({ where: { id: state.id } });
+  }
+});
+
 test("administration user creation rejects escalation and cross-scope targets over HTTP", async () => {
   const tag = randomUUID().replace(/-/g, "").slice(0, 10);
   const [stateA, stateB] = await prisma.$transaction([

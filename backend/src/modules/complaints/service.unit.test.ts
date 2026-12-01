@@ -7,6 +7,8 @@ import {
   buildManagedComplaintScopeFilter,
   buildManagedComplaintFilter,
   buildMyComplaintFilter,
+  buildAssignedComplaintFilter,
+  buildActiveDepartmentsFilter,
   canViewComplaintInScope,
   createComplaintService,
   isComplaintAssignable,
@@ -20,6 +22,7 @@ import {
   complaintResourceParamSchema,
   createComplaintSchema,
   managedComplaintsQuerySchema,
+  activeDepartmentsQuerySchema,
   myComplaintsQuerySchema,
   updateComplaintPrioritySchema,
 } from "./validation.js";
@@ -164,6 +167,56 @@ test("managed complaint filters preserve scope while narrowing status and priori
       priority: ComplaintPriority.HIGH,
     }
   );
+});
+
+test("officer queue filters stay bound to the authenticated officer", () => {
+  assert.deepEqual(
+    buildAssignedComplaintFilter("officer-a", {
+      status: ComplaintStatus.IN_PROGRESS,
+      priority: ComplaintPriority.HIGH,
+      page: 1,
+      pageSize: 25,
+    }),
+    {
+      assignedOfficerId: "officer-a",
+      status: ComplaintStatus.IN_PROGRESS,
+      priority: ComplaintPriority.HIGH,
+    }
+  );
+});
+
+test("active department directory filters include active hierarchy and bounded pagination", () => {
+  const query = activeDepartmentsQuerySchema.parse({
+    stateId: "00000000-0000-4000-8000-000000000001",
+    districtId: "00000000-0000-4000-8000-000000000002",
+  });
+  assert.deepEqual(query, {
+    stateId: "00000000-0000-4000-8000-000000000001",
+    districtId: "00000000-0000-4000-8000-000000000002",
+    page: 1,
+    pageSize: 50,
+  });
+  assert.deepEqual(buildActiveDepartmentsFilter(query), {
+    isActive: true,
+    municipality: {
+      is: {
+        isActive: true,
+        district: {
+          is: {
+            isActive: true,
+            id: "00000000-0000-4000-8000-000000000002",
+            state: {
+              is: {
+                isActive: true,
+                id: "00000000-0000-4000-8000-000000000001",
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  assert.throws(() => activeDepartmentsQuerySchema.parse({ pageSize: "101" }));
 });
 
 test("complaint detail access honors administrator scope", () => {
