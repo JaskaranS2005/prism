@@ -1,6 +1,6 @@
 # PRISM
 
-**Public Response & Issue Service Management** is a civic grievance API for citizens and government administrators. The current implementation is a TypeScript backend; the `frontend/` directory is still a placeholder.
+**Public Response & Issue Service Management** is a civic grievance service for citizens and government administrators. It includes a TypeScript API and a React web frontend.
 
 ## Current implementation
 
@@ -10,8 +10,9 @@
 - Citizen complaints, administrative hierarchy and scope checks, audit events, and user notifications
 - Liveness and database-readiness endpoints
 - Unit and opt-in PostgreSQL integration suites
+- Basic citizen, officer, and administrator frontend workspaces
 
-The API is under active development. It has not been deployed as a public production service yet.
+The API and frontend are under active development. They have not been deployed as a public production service yet.
 
 ## Local setup
 
@@ -25,9 +26,9 @@ The API is under active development. It has not been deployed as a public produc
    npm run db:migrate:deploy
    ```
 
-5. Start the API with `npm run dev --workspace=@prism/backend`.
+5. Start the backend and frontend together from the repository root with `npm run dev`.
 
-The local API listens on `http://localhost:8000` by default. Its prefix is `/api/v1`.
+The local API listens on `http://localhost:8000` with prefix `/api/v1`; the frontend listens on `http://localhost:5173`. The frontend reads `VITE_API_BASE_URL` from `frontend/.env`; copy `frontend/.env.example` if you need to point it at a different API URL. Build it with `npm run build:frontend`.
 
 ## Configuration
 
